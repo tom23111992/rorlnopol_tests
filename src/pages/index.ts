@@ -10,3 +10,4 @@ export { LoginPage } from './login.page';
 export { MarketplacePage, type NewOffer } from './marketplace.page';
 export { ProfilePage } from './profile.page';
 export { RegisterPage } from './register.page';
+export { formatRol, parseRol } from './utils/rol';

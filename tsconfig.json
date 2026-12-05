@@ -23,7 +23,8 @@
       "@mocks": ["./src/mocks/index.ts"],
       "@mocks/*": ["./src/mocks/*"],
       "@fixtures": ["./src/fixtures/index.ts"],
-      "@data/*": ["./src/data/*"]
+      "@data/*": ["./src/data/*"],
+      "@reporting": ["./src/reporting/index.ts"]
     }
   },
   "include": [

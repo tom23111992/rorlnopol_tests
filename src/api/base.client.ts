@@ -1,5 +1,6 @@
+import { attachJson } from '@reporting';
 import { test, type APIRequestContext } from '@playwright/test';
-import { attachment } from 'allure-js-commons';
+import { masked, parseJson } from './utils';
 
 export interface ApiEnvelope<T> {
   success: boolean;
@@ -15,14 +16,14 @@ export interface ApiResult<T> {
   durationMs: number;
 }
 
-export interface ApiCall {
+export interface ApiTiming {
   method: HttpMethod;
   path: string;
   status: number;
   durationMs: number;
 }
 
-export type ApiCallListener = (call: ApiCall) => void;
+export type ApiTimingListener = (timing: ApiTiming) => void;
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
@@ -35,7 +36,7 @@ export abstract class BaseClient {
   constructor(
     protected readonly request: APIRequestContext,
     protected readonly apiUrl: string,
-    private readonly onCall?: ApiCallListener,
+    private readonly onTiming?: ApiTimingListener,
   ) {}
 
   protected async send<T>(
@@ -56,7 +57,7 @@ export abstract class BaseClient {
       const text = await response.text();
       const body = parseJson(text) as ApiEnvelope<T> | undefined;
       const status = response.status();
-      this.onCall?.({ method, path, status, durationMs });
+      this.onTiming?.({ method, path, status, durationMs });
       await attachJson('request', { method, url, headers: masked(headers), body: masked(data) });
       await attachJson('response', { status, durationMs, body: masked(body ?? text) });
       return {
@@ -86,32 +87,3 @@ export abstract class BaseClient {
     return result.data;
   }
 }
-
-const SECRET_KEY = /password|token|authorization|cookie|cvv|cardnumber/i;
-
-export const masked = (value: unknown): unknown => {
-  if (Array.isArray(value)) {
-    return value.map(masked);
-  }
-  if (value !== null && typeof value === 'object') {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [
-        key,
-        SECRET_KEY.test(key) && typeof item === 'string' ? '***' : masked(item),
-      ]),
-    );
-  }
-  return value;
-};
-
-export const parseJson = (text: string): unknown => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-};
-
-const attachJson = async (name: string, value: unknown): Promise<void> => {
-  await attachment(name, JSON.stringify(value, null, 2), 'application/json');
-};

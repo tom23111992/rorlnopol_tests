@@ -2,7 +2,7 @@ import { masked, parseJson } from '@api';
 import { config } from '@config';
 import type { BrowserContext, Request } from '@playwright/test';
 
-export interface BrowserApiCall {
+export interface PageApiCall {
   title: string;
   request: unknown;
   response: unknown;
@@ -18,7 +18,7 @@ const bodyOf = (text: string | null | undefined): unknown =>
 const titleOf = (request: Request): string =>
   `${request.method()} ${request.url().slice(config.apiUrl.length)}`;
 
-const describe = async (request: Request): Promise<BrowserApiCall> => {
+const describe = async (request: Request): Promise<PageApiCall> => {
   const response = await request.response().catch(() => null);
   const responseText = await response?.text().catch(() => undefined);
   const { responseEnd } = request.timing();
@@ -39,9 +39,9 @@ const describe = async (request: Request): Promise<BrowserApiCall> => {
   };
 };
 
-export class BrowserApiCalls {
+export class PageApiRecorder {
   private filter: readonly string[] = [];
-  private calls: Promise<BrowserApiCall>[] = [];
+  private calls: Promise<PageApiCall>[] = [];
 
   watch(context: BrowserContext): void {
     const record = (request: Request): void => {
@@ -58,7 +58,7 @@ export class BrowserApiCalls {
     this.calls = [];
   }
 
-  async stop(): Promise<BrowserApiCall[]> {
+  async stop(): Promise<PageApiCall[]> {
     this.filter = [];
     return Promise.all(this.calls);
   }

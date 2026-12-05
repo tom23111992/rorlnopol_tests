@@ -5,11 +5,13 @@ export interface PaymentCard {
   cvv: string;
 }
 
+export const TOP_UP_DESCRIPTION = 'Test top-up';
+
 export class FinancialClient extends BaseClient {
   async addIncome(amount: number, card: PaymentCard, token: string): Promise<void> {
     await this.post(
       '/v1/financial/transactions',
-      { type: 'income', amount, description: 'Test top-up', category: 'General', ...card },
+      { type: 'income', amount, description: TOP_UP_DESCRIPTION, category: 'General', ...card },
       token,
     );
   }

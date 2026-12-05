@@ -1,41 +1,44 @@
-import { AdminClient, AuthClient, UserSessionClient, type ApiCall } from '@api';
+import { AdminClient, AuthClient, UserSessionClient, type ApiTiming } from '@api';
 import { config, type UserRole } from '@config';
 import { expect } from '@playwright/test';
 import { annotateUser, usersTest } from './users.fixture';
 
 interface ApiSessionFixtures {
   apiAs: UserRole;
-  apiCalls: ApiCall[];
+  apiTimings: ApiTiming[];
   apiFor: (role: UserRole) => Promise<UserSessionClient>;
   userApi: UserSessionClient;
   anonymousApi: UserSessionClient;
   adminApi: AdminClient;
 }
 
-const formatCalls = (calls: ApiCall[]): string =>
-  calls
+const formatTimings = (timings: ApiTiming[]): string =>
+  timings
     .map(
-      (call) =>
-        `${call.method.padEnd(6)} ${call.path.padEnd(32)} ${String(call.status)}  ${String(call.durationMs).padStart(5)} ms`,
+      (timing) =>
+        `${timing.method.padEnd(6)} ${timing.path.padEnd(32)} ${String(timing.status)}  ${String(timing.durationMs).padStart(5)} ms`,
     )
     .join('\n');
 
 export const apiSessionTest = usersTest.extend<ApiSessionFixtures>({
   apiAs: ['worker', { option: true }],
-  apiCalls: async ({}, use, testInfo) => {
-    const calls: ApiCall[] = [];
-    await use(calls);
-    if (calls.length === 0) {
+  apiTimings: async ({}, use, testInfo) => {
+    const timings: ApiTiming[] = [];
+    await use(timings);
+    if (timings.length === 0) {
       return;
     }
-    await testInfo.attach('api-calls', { body: formatCalls(calls), contentType: 'text/plain' });
-    const slowCalls = calls.filter((call) => call.durationMs > config.apiResponseBudgetMs);
+    await testInfo.attach('api-timings', {
+      body: formatTimings(timings),
+      contentType: 'text/plain',
+    });
+    const slow = timings.filter((timing) => timing.durationMs > config.apiResponseBudgetMs);
     expect(
-      slowCalls,
-      `API calls slower than ${String(config.apiResponseBudgetMs)} ms:\n${formatCalls(slowCalls)}`,
+      slow,
+      `API calls slower than ${String(config.apiResponseBudgetMs)} ms:\n${formatTimings(slow)}`,
     ).toEqual([]);
   },
-  apiFor: async ({ request, apiCalls, credentialsFor }, use) => {
+  apiFor: async ({ request, apiTimings, credentialsFor }, use) => {
     const auth = new AuthClient(request, config.apiUrl);
     await use(async (role) =>
       apiSessionTest.step(
@@ -44,8 +47,8 @@ export const apiSessionTest = usersTest.extend<ApiSessionFixtures>({
           const credentials = credentialsFor(role);
           annotateUser(`api ${role}`, credentials.email);
           const token = await auth.login(credentials);
-          return new UserSessionClient(request, config.apiUrl, (call) =>
-            apiCalls.push(call),
+          return new UserSessionClient(request, config.apiUrl, (timing) =>
+            apiTimings.push(timing),
           ).authorize(token);
         },
         { box: true },
@@ -55,14 +58,14 @@ export const apiSessionTest = usersTest.extend<ApiSessionFixtures>({
   userApi: async ({ apiFor, apiAs }, use) => {
     await use(await apiFor(apiAs));
   },
-  anonymousApi: async ({ request, apiCalls }, use) => {
-    await use(new UserSessionClient(request, config.apiUrl, (call) => apiCalls.push(call)));
+  anonymousApi: async ({ request, apiTimings }, use) => {
+    await use(new UserSessionClient(request, config.apiUrl, (timing) => apiTimings.push(timing)));
   },
-  adminApi: async ({ request, apiCalls }, use) => {
+  adminApi: async ({ request, apiTimings }, use) => {
     annotateUser('api admin', config.admin.username);
     const token = await new AdminClient(request, config.apiUrl).login(config.admin);
     await use(
-      new AdminClient(request, config.apiUrl, (call) => apiCalls.push(call)).authorize(token),
+      new AdminClient(request, config.apiUrl, (timing) => apiTimings.push(timing)).authorize(token),
     );
   },
 });

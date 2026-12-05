@@ -26,7 +26,8 @@ export class LoginPage extends BasePage {
     await this.submitButton.click();
   }
 
-  async loginAs(credentials: UserCredentials): Promise<void> {
+  async openAndLoginAs(credentials: UserCredentials): Promise<void> {
+    await this.open();
     await this.login(credentials);
     await this.page.waitForURL((url) => url.pathname !== this.path);
   }

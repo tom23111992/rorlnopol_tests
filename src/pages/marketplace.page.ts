@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { BasePage } from './base.page';
 import { ConfirmationModalComponent } from './components/confirmation-modal.component';
 import { NotificationComponent } from './components/notification.component';
+import { parseRol } from './utils/rol';
 import { selectOptionContaining } from './utils/select-option';
 
 export interface NewOffer {
@@ -9,14 +10,6 @@ export interface NewOffer {
   itemName: string;
   price: number;
 }
-
-const parseAmount = (text: string): number => {
-  const match = /(-?[\d\s.,]+)\s*ROL/.exec(text);
-  if (match?.[1] === undefined) {
-    throw new Error(`No ROL amount in "${text}"`);
-  }
-  return Number(match[1].replace(/[\s,]/g, ''));
-};
 
 export class MarketplacePage extends BasePage {
   readonly path = '/marketplace.html';
@@ -43,11 +36,11 @@ export class MarketplacePage extends BasePage {
 
   async readBalance(): Promise<number> {
     await this.balance.filter({ hasText: /\d\s*ROL/ }).waitFor();
-    return parseAmount(await this.balance.innerText());
+    return parseRol(await this.balance.innerText());
   }
 
   async readPrice(offer: Locator): Promise<number> {
-    return parseAmount(await offer.locator('.offer-price').innerText());
+    return parseRol(await offer.locator('.offer-price').innerText());
   }
 
   async filterOffers(text: string): Promise<void> {

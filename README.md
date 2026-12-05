@@ -11,7 +11,7 @@ Test automation framework for the [Rolnopol](https://github.com/jaktestowac/roln
 ## Quick start
 
 ```bash
-docker compose up -d --build --wait   # start the application under test
+npm run app:up                        # start the application under test (Docker)
 npm ci                                # install dependencies
 npx playwright install chromium       # install the browser
 npm test                              # run all tests
@@ -74,8 +74,8 @@ Other useful commands:
 
 ```bash
 docker compose ps                 # status (should be "healthy")
-docker compose logs -f rolnopol   # follow application logs
-docker compose down               # stop and remove the container
+npm run app:logs                  # follow application logs (docker compose logs -f rolnopol)
+npm run app:down                  # stop and remove the container (docker compose down)
 ```
 
 The image builds on both `amd64` (e.g. GitHub Actions runners) and `arm64` (e.g. Apple Silicon Macs).
@@ -139,17 +139,19 @@ npx playwright install chromium # install the browser used by UI tests
 
 ## Test suites
 
-| Project  | File                               | What it tests                                                                                                                                                   |
-| -------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ui`     | `tests/ui/farm-setup.spec.ts`      | register → log in → add field → add cows, goats and sheep to the field → add two staff members and assign them → farm overview lists everything                 |
-| `ui`     | `tests/ui/marketplace.spec.ts`     | seller offers a field, buyer buys it, ownership and both balances change; purchase blocked with "Insufficient funds", balance unchanged, finance page available |
-| `api`    | `tests/api/user-data.spec.ts`      | profile for every role; data of the logged-in user only; balance equals the sum of transactions; empty account; each worker on its own account                  |
-| `api`    | `tests/api/marketplace.spec.ts`    | purchase without funds rejected, balance and history unchanged; users do not see their own offers, others do                                                    |
-| `api`    | `tests/api/authorization.spec.ts`  | protected endpoints without a token and with a forged token; user token rejected by the admin API; admin sees all accounts                                      |
-| `mocked` | `tests/mocked/alerts.spec.ts`      | alerts rendered from the API, filters, empty state, celebration banner behind a feature flag, 5 kinds of invalid responses, HTML in error messages (known bug)  |
-| `mocked` | `tests/mocked/commodities.spec.ts` | for `withData` and `empty` users: prices and portfolio; error, empty and malformed responses (one known bug)                                                    |
+| Project  | File                               | What it tests                                                                                                                                                                            |
+| -------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ui`     | `tests/ui/farm-setup.spec.ts`      | register → log in → add field → add cows, goats and sheep to the field → add two staff members and assign them → farm overview lists everything                                          |
+| `ui`     | `tests/ui/marketplace.spec.ts`     | seller offers a field, buyer buys it, ownership and both balances change; purchase blocked with "Insufficient funds", balance unchanged, finance page available; offers filtered by text |
+| `ui`     | `tests/ui/farm.spec.ts`            | fields created through the API are listed on the farm page                                                                                                                               |
+| `ui`     | `tests/ui/financial.spec.ts`       | income added through the API is the latest transaction and sets the balance; history filtered by transaction type                                                                        |
+| `api`    | `tests/api/user-data.spec.ts`      | profile for every role; data of the logged-in user only; balance equals the sum of transactions; empty account; each worker on its own account                                           |
+| `api`    | `tests/api/marketplace.spec.ts`    | purchase without funds rejected, balance and history unchanged; users do not see their own offers, others do                                                                             |
+| `api`    | `tests/api/authorization.spec.ts`  | protected endpoints without a token and with a forged token; user token rejected by the admin API; admin sees all accounts                                                               |
+| `mocked` | `tests/mocked/alerts.spec.ts`      | alerts rendered from the API, filters, empty state, celebration banner behind a feature flag, 5 kinds of invalid responses, HTML in error messages (known bug)                           |
+| `mocked` | `tests/mocked/commodities.spec.ts` | for `withData` and `empty` users: prices and portfolio; error, empty and malformed responses (one known bug)                                                                             |
 
-The UI scenarios are the three listed in the application's documentation (`/docs.html#e2e-scenarios`). API tests fail when any call is slower than `apiResponseBudgetMs` (500 ms locally); the whole `api` project runs in a few seconds. Details: [Architecture](./docs/ARCHITECTURE.md).
+The first three UI scenarios are the ones listed in the application's documentation (`/docs.html#e2e-scenarios`); the farm, financial and offer filter tests prepare their data through the API and check it in the UI. API tests fail when any call is slower than `apiResponseBudgetMs` (500 ms locally); the whole `api` project runs in a few seconds. Details: [Architecture](./docs/ARCHITECTURE.md).
 
 ## Running tests
 
@@ -157,6 +159,9 @@ Start the application first (see [above](#with-docker-recommended)), then:
 
 | Command                 | What it runs                                                                                                   |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `npm run app:up`        | starts the application under test in Docker and waits until it is healthy                                      |
+| `npm run app:down`      | stops and removes the application container                                                                    |
+| `npm run app:logs`      | follows the application logs                                                                                   |
 | `npm test`              | all projects                                                                                                   |
 | `npm run test:api`      | project `api`: REST API tests                                                                                  |
 | `npm run test:ui`       | project `ui`: end-to-end UI tests (Chromium)                                                                   |
@@ -279,23 +284,25 @@ These are public demo accounts of Rolnopol, so `local.json` is committed.
 
 ### Lint (`lint.yml`)
 
-Runs ESLint on every pull request.
+Runs on every pull request: ESLint (`npm run lint`), the TypeScript compiler (`npm run typecheck`) and Prettier (`npm run format:check`), the same checks as the pre-commit hook, for the whole repository.
 
 ### Tests (`tests.yml`)
 
 Started manually: **Actions → Tests → Run workflow** (available once the workflow is on the default branch).
 
-| Input     | Default | Meaning                                                      |
-| --------- | ------- | ------------------------------------------------------------ |
-| `env`     | `local` | environment (`ENV`); for now only `local` is available       |
-| `shards`  | `3`     | runners per Playwright project with more than 5 tests (1–10) |
-| `workers` | `2`     | Playwright workers on each runner                            |
+| Input     | Default | Meaning                                                                                                                      |
+| --------- | ------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `env`     | `local` | environment (`ENV`); for now only `local` is available                                                                       |
+| `shards`  | `3`     | runners for `ui` and `mocked` when the project has more than 5 tests (1–10)                                                  |
+| `workers` | `auto`  | Playwright workers on each runner: a number, or `auto` for one per CPU core of the runner (at most the size of `users.pool`) |
 
 How it runs:
 
-1. **Prepare matrix** validates the inputs, counts the tests of each project (`playwright test --list`) and builds the list of shards. A project with at most 5 tests (`MAX_TESTS_WITHOUT_SHARDING`) runs on one runner; a bigger one is split into `shards` runners, but never more runners than it has tests. The split is written to the run summary.
-2. **Test** runs a matrix of `project × shard`, e.g. with the defaults and the current tests 7 jobs (`api` × 3, `ui` × 1, `mocked` × 3) run at the same time. Each job starts its own copy of the application (`docker compose up`), runs `playwright test --project=<project> --shard=<n>/<total> --workers=<workers>` and uploads a blob report. Every job has its own application instance, so jobs never share data.
+1. **Prepare matrix** validates the inputs, counts the tests of each project (`playwright test --list`) and builds the list of shards. Only the browser projects listed in `SHARDED_PROJECTS` (`ui`, `mocked`) are split, and only when they have more than 5 tests (`MAX_TESTS_WITHOUT_SHARDING`): into `shards` runners, but never more runners than tests. `api` always runs on one runner, since it finishes in a few seconds and each extra runner costs about a minute of setup (application image, `npm ci`). The split is written to the run summary.
+2. **Test** runs a matrix of `project × shard`, e.g. with the defaults and the current tests 7 jobs (`api` × 1, `ui` × 3, `mocked` × 3) run at the same time. Each job prints the runner's CPU cores and memory to the run summary, starts its own copy of the application (`docker compose up`), runs `playwright test --project=<project> --shard=<n>/<total>` and uploads a blob report. Browser projects run inside the official Playwright image (`mcr.microsoft.com/playwright:v<version>-noble`, the version taken from `@playwright/test`), which already contains Chromium and its system libraries; the image is pulled while the application image is being built, so no browser installation step is needed. `api` runs directly on the runner. Every job has its own application instance, so jobs never share data.
 3. **Merge reports** combines all blob reports (`playwright.merge.config.ts`) into one HTML report and one JUnit file, published as the `playwright-report` artifact, builds the Allure report, published as the `allure-report` artifact (both kept 14 days), and writes the test summary.
+
+**Why `auto` workers.** A worker is one Playwright process running one test at a time. GitHub's standard hosted runners for public repositories have 4 CPU cores and 16 GB of memory (private repositories get 2 cores), so the old fixed value of 2 left half of a runner idle. With `auto`, Playwright uses `os.availableParallelism()`, so the number follows whatever runner the job gets instead of assuming one; the **Runner resources** step shows the cores each job actually had. The cap at the size of `users.pool` (12 accounts) still keeps every worker on its own account. A fixed number can still be given, e.g. to compare runs.
 
 Where to see the results on GitHub:
 

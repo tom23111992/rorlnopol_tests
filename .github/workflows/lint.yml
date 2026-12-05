@@ -12,8 +12,8 @@ permissions:
   contents: read
 
 jobs:
-  eslint:
-    name: ESLint
+  static-checks:
+    name: Lint, types and format
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -28,4 +28,11 @@ jobs:
 
       - run: npm ci
 
-      - run: npm run lint
+      - name: ESLint
+        run: npm run lint
+
+      - name: TypeScript
+        run: npm run typecheck
+
+      - name: Prettier
+        run: npm run format:check

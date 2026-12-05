@@ -1,30 +1,30 @@
 import { AuthClient } from '@api';
 import { config, type UserRole } from '@config';
+import { attachImage, attachJson } from '@reporting';
 import type { BrowserContext } from '@playwright/test';
-import { attachment } from 'allure-js-commons';
-import { BrowserApiCalls, type BrowserApiCall } from './browser-api-calls';
+import { PageApiRecorder, type PageApiCall } from './page-api-recorder';
 import { pageObjects, type PageObjects } from './pages.fixture';
 import { annotateUser, usersTest } from './users.fixture';
 
+export interface UiStepOptions {
+  showApiCalls?: readonly string[];
+}
+
 interface BrowserFixtures {
   loggedInAs: UserRole | undefined;
-  browserApiCalls: BrowserApiCalls;
+  pageApiRecorder: PageApiRecorder;
   sessionContexts: Map<string, BrowserContext>;
   openSession: (name: string) => Promise<PageObjects>;
   uiStep: <T>(title: string, body: () => Promise<T>, options?: UiStepOptions) => Promise<T>;
 }
 
-export interface UiStepOptions {
-  apiCalls?: readonly string[];
-}
-
 export const browserTest = usersTest.extend<BrowserFixtures>({
   loggedInAs: [undefined, { option: true }],
-  browserApiCalls: async ({}, use) => {
-    await use(new BrowserApiCalls());
+  pageApiRecorder: async ({}, use) => {
+    await use(new PageApiRecorder());
   },
-  context: async ({ context, browserApiCalls, credentialsFor, loggedInAs }, use) => {
-    browserApiCalls.watch(context);
+  context: async ({ context, pageApiRecorder, credentialsFor, loggedInAs }, use) => {
+    pageApiRecorder.watch(context);
     if (loggedInAs !== undefined) {
       const credentials = credentialsFor(loggedInAs);
       annotateUser(`browser ${loggedInAs}`, credentials.email);
@@ -46,38 +46,25 @@ export const browserTest = usersTest.extend<BrowserFixtures>({
     await use(contexts);
     await Promise.all([...contexts.values()].map((context) => context.close()));
   },
-  openSession: async ({ browser, browserApiCalls, sessionContexts }, use) => {
+  openSession: async ({ browser, pageApiRecorder, sessionContexts }, use) => {
     await use(async (name) => {
       const context = await browser.newContext();
-      browserApiCalls.watch(context);
+      pageApiRecorder.watch(context);
       sessionContexts.set(name, context);
       return pageObjects(await context.newPage());
     });
   },
-  uiStep: async ({ context, browserApiCalls, sessionContexts }, use) => {
-    await use((title, body, { apiCalls = [] } = {}) =>
+  uiStep: async ({ context, pageApiRecorder, sessionContexts }, use) => {
+    await use((title, body, { showApiCalls = [] } = {}) =>
       browserTest.step(
         title,
         async () => {
-          browserApiCalls.start(apiCalls);
+          pageApiRecorder.start(showApiCalls);
           try {
             return await body();
           } finally {
-            await attachApiCalls(await browserApiCalls.stop());
-            const sessions: [string, BrowserContext][] = [['main', context], ...sessionContexts];
-            const pages = sessions.flatMap(([name, browserContext]) =>
-              browserContext
-                .pages()
-                .filter((page) => page.url() !== 'about:blank')
-                .map((page) => ({ name, page })),
-            );
-            for (const { name, page } of pages) {
-              const label = pages.length > 1 ? `${title} [${name}]` : title;
-              const screenshot = await page.screenshot({ fullPage: true }).catch(() => undefined);
-              if (screenshot !== undefined) {
-                await attachment(label, screenshot, 'image/png');
-              }
-            }
+            await attachApiCalls(await pageApiRecorder.stop());
+            await attachScreenshots(title, [['main', context], ...sessionContexts]);
           }
         },
         { box: true },
@@ -86,15 +73,29 @@ export const browserTest = usersTest.extend<BrowserFixtures>({
   },
 });
 
-const attachJson = async (name: string, value: unknown): Promise<void> => {
-  await attachment(name, JSON.stringify(value, null, 2), 'application/json');
-};
-
-const attachApiCalls = async (calls: BrowserApiCall[]): Promise<void> => {
+const attachApiCalls = async (calls: PageApiCall[]): Promise<void> => {
   for (const call of calls) {
     await browserTest.step(call.title, async () => {
       await attachJson('request', call.request);
       await attachJson('response', call.response);
     });
+  }
+};
+
+const attachScreenshots = async (
+  title: string,
+  sessions: [string, BrowserContext][],
+): Promise<void> => {
+  const pages = sessions.flatMap(([name, context]) =>
+    context
+      .pages()
+      .filter((page) => page.url() !== 'about:blank')
+      .map((page) => ({ name, page })),
+  );
+  for (const { name, page } of pages) {
+    const screenshot = await page.screenshot({ fullPage: true }).catch(() => undefined);
+    if (screenshot !== undefined) {
+      await attachImage(pages.length > 1 ? `${title} [${name}]` : title, screenshot);
+    }
   }
 };

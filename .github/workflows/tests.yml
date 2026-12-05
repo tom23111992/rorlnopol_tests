@@ -14,9 +14,9 @@ on:
         type: number
         default: 3
       workers:
-        description: Workers per runner
-        type: number
-        default: 2
+        description: Workers per runner (a number, or auto for one per CPU core)
+        type: string
+        default: auto
 
 concurrency:
   group: tests-${{ github.ref }}
@@ -38,6 +38,7 @@ jobs:
       SHARDS: ${{ inputs.shards }}
       WORKERS: ${{ inputs.workers }}
       MAX_TESTS_WITHOUT_SHARDING: '5'
+      SHARDED_PROJECTS: ui mocked
     steps:
       - name: Validate inputs
         run: |
@@ -45,8 +46,8 @@ jobs:
             echo "::error::shards must be a number between 1 and 10, got '$SHARDS'"
             exit 1
           fi
-          if ! [[ "$WORKERS" =~ ^[0-9]+$ ]] || (( WORKERS < 1 )); then
-            echo "::error::workers must be a positive number, got '$WORKERS'"
+          if [[ "$WORKERS" != auto ]] && { ! [[ "$WORKERS" =~ ^[0-9]+$ ]] || (( WORKERS < 1 )); }; then
+            echo "::error::workers must be auto or a positive number, got '$WORKERS'"
             exit 1
           fi
 
@@ -67,7 +68,7 @@ jobs:
             tests=$(npx playwright test --list --project="$project" 2>/dev/null \
               | sed -n 's/^Total: \([0-9]*\) tests\{0,1\} in .*/\1/p' || true)
             tests=${tests:-0}
-            if (( tests > MAX_TESTS_WITHOUT_SHARDING )); then
+            if [[ " $SHARDED_PROJECTS " == *" $project "* ]] && (( tests > MAX_TESTS_WITHOUT_SHARDING )); then
               total=$(( tests < SHARDS ? tests : SHARDS ))
             else
               total=1
@@ -92,6 +93,10 @@ jobs:
     env:
       ENV: ${{ inputs.env }}
       HUSKY: '0'
+      PROJECT: ${{ matrix.project }}
+      SHARD: ${{ matrix.shard }}/${{ matrix.total }}
+      WORKERS: ${{ inputs.workers }}
+      PLAYWRIGHT_BLOB_OUTPUT_NAME: report-${{ matrix.project }}-${{ matrix.shard }}.zip
     steps:
       - uses: actions/checkout@v7
 
@@ -102,24 +107,38 @@ jobs:
 
       - run: npm ci
 
-      - name: Start application under test
-        if: inputs.env == 'local'
-        run: docker compose up -d --build --wait
+      - name: Runner resources
+        run: echo "CPU cores $(nproc), memory $(free -g | awk '/Mem:/ {print $2}') GB" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Install browser
-        if: matrix.project != 'api'
-        run: npx playwright install --with-deps chromium
+      - name: Start application and pull Playwright image
+        run: |
+          if [[ "$PROJECT" != api ]]; then
+            image="mcr.microsoft.com/playwright:v$(node -p "require('@playwright/test/package.json').version")-noble"
+            echo "PLAYWRIGHT_IMAGE=$image" >> "$GITHUB_ENV"
+            docker pull --quiet "$image" &
+            pull=$!
+          fi
+          if [[ "$ENV" == local ]]; then
+            docker compose up -d --build --wait
+          fi
+          if [[ -n "${pull:-}" ]]; then
+            wait "$pull"
+          fi
 
       - name: Run tests
-        env:
-          PLAYWRIGHT_BLOB_OUTPUT_NAME: report-${{ matrix.project }}-${{ matrix.shard }}.zip
-        run: >
-          npx playwright test
-          --project=${{ matrix.project }}
-          --shard=${{ matrix.shard }}/${{ matrix.total }}
-          --workers=${{ inputs.workers }}
-          --reporter=list,github,blob
-          --pass-with-no-tests
+        run: |
+          args=(--project="$PROJECT" --shard="$SHARD" --reporter=list,github,blob --pass-with-no-tests)
+          if [[ "$WORKERS" != auto ]]; then
+            args+=(--workers="$WORKERS")
+          fi
+          if [[ "$PROJECT" == api ]]; then
+            npx playwright test "${args[@]}"
+          else
+            docker run --rm --network host --ipc host \
+              --volume "$PWD:/work" --workdir /work \
+              --env CI --env GITHUB_ACTIONS --env ENV --env PLAYWRIGHT_BLOB_OUTPUT_NAME \
+              "$PLAYWRIGHT_IMAGE" npx playwright test "${args[@]}"
+          fi
 
       - name: Application logs
         if: failure() && inputs.env == 'local'

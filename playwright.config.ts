@@ -1,13 +1,13 @@
 import os from 'node:os';
 import { config } from '@config';
 import { defineConfig, devices } from '@playwright/test';
-import { allureReporter } from './src/reporters';
+import { allureReporter } from './src/reporting/reporters';
 
 const isCI = !!process.env.CI;
 
 export default defineConfig({
   testDir: './tests',
-  globalSetup: './src/global-setup.ts',
+  globalSetup: './src/reporting/global-setup.ts',
   fullyParallel: true,
   forbidOnly: isCI,
   retries: isCI ? 2 : 0,

@@ -1,5 +1,5 @@
 import { defineConfig } from '@playwright/test';
-import { allureReporter } from './src/reporters';
+import { allureReporter } from './src/reporting/reporters';
 
 export default defineConfig({
   testDir: './tests',

@@ -36,7 +36,7 @@ How the framework is built and why. For running the tests see the [README](../RE
 ```
 .
 ├── .github/workflows/
-│   ├── lint.yml                    # ESLint on every pull request
+│   ├── lint.yml                    # ESLint, TypeScript and Prettier on every pull request
 │   └── tests.yml                   # manually triggered test run (matrix + sharding + merged report)
 ├── docker/
 │   ├── Dockerfile                  # image of the application under test (pinned revision)
@@ -62,7 +62,7 @@ How the framework is built and why. For running the tests see the [README](../RE
 │   │   ├── pages.fixture.ts        # page objects
 │   │   ├── users.fixture.ts        # worker account, setup API, createUser, deleteAfterTest
 │   │   ├── browser.fixture.ts      # login through the API, extra browser sessions, uiStep
-│   │   ├── browser-api-calls.ts    # records API calls of the page chosen in a uiStep
+│   │   ├── page-api-recorder.ts    # records the page's API calls chosen in a uiStep
 │   │   ├── api-session.fixture.ts  # API clients logged in as a role, response time budget
 │   │   ├── mocks.fixture.ts        # apiMock
 │   │   └── index.ts                # merges all fixtures into one `test`
@@ -71,11 +71,13 @@ How the framework is built and why. For running the tests see the [README](../RE
 │   │   └── data/                   # mocked API responses, invalid responses
 │   ├── pages/
 │   │   ├── components/             # notifications, confirmation modal
-│   │   ├── utils/                  # select option by text
+│   │   ├── utils/                  # select option by text, ROL amounts (formatRol, parseRol)
 │   │   ├── base.page.ts            # path, open(), urlPattern, waiting for the front-end
 │   │   └── *.page.ts               # one class per page
-│   ├── reporters.ts                # Allure reporter settings shared by both configs
-│   └── global-setup.ts             # clears old Allure results before a run
+│   └── reporting/
+│       ├── attachments.ts          # JSON and image attachments shown inside the current step
+│       ├── reporters.ts            # Allure reporter settings shared by both configs
+│       └── global-setup.ts         # clears old Allure results before a run
 ├── tests/
 │   ├── api/                        # Playwright project "api"
 │   ├── ui/                         # Playwright project "ui"
@@ -109,24 +111,24 @@ Imports use path aliases: `@fixtures`, `@pages`, `@api`, `@mocks`, `@mocks/*`, `
 
 The fixtures are split by responsibility and merged with `mergeTests` in `src/fixtures/index.ts`, so every test imports a single `test`:
 
-| Fixture                             | Module                   | What it gives                                                                                                                                                                                                                                                                      |
-| ----------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `loginPage`, `farmPage`, …          | `pages.fixture.ts`       | page objects for the test's page                                                                                                                                                                                                                                                   |
-| `workerUser`                        | `users.fixture.ts`       | the account of the current worker from `users.pool`                                                                                                                                                                                                                                |
-| `api`                               | `users.fixture.ts`       | clients for data setup: `auth`, `fields`, `financial`, `users`                                                                                                                                                                                                                     |
-| `createUser(setup)`                 | `users.fixture.ts`       | registers a new user through the API, with optional fields and balance, as one report step (`create user "seller" with 1 field`); deleted after the test. Called in `beforeEach`, so the report shows it under Before Hooks                                                        |
-| `deleteAfterTest(user)`             | `users.fixture.ts`       | deletes a user after the test (for users registered through the UI)                                                                                                                                                                                                                |
-| `test.use({ loggedInAs: role })`    | `browser.fixture.ts`     | the browser starts logged in as `withData`, `empty` or `worker`, through `POST /login` instead of the form; the login is part of the `context` fixture, so tests without a page (API tests) never start a browser                                                                  |
-| `openSession(name)`                 | `browser.fixture.ts`     | another, independent browser session with its own page objects; `name` labels its screenshots                                                                                                                                                                                      |
-| `uiStep(title, body, { apiCalls })` | `browser.fixture.ts`     | a boxed `test.step` with a screenshot of every open page at its end, also when it fails. `apiCalls` lists the page's API calls to show under the step (`'POST /v1/marketplace/buy'`, a prefix of `METHOD /path`), each with `request` and `response`; other calls are not recorded |
-| `test.use({ apiAs: role })`         | `api-session.fixture.ts` | the account `userApi` logs in as: `withData`, `empty` or `worker` (default)                                                                                                                                                                                                        |
-| `credentialsFor(role)`              | `users.fixture.ts`       | the credentials behind a role (`worker` is the worker's pool account)                                                                                                                                                                                                              |
-| `userApi`                           | `api-session.fixture.ts` | API client logged in as the `apiAs` role                                                                                                                                                                                                                                           |
-| `apiFor(role)`                      | `api-session.fixture.ts` | another logged-in API client, for tests that need several users at once; the login is one report step (`log in to the API as "empty"`)                                                                                                                                             |
-| `anonymousApi`                      | `api-session.fixture.ts` | API client without a token (or with any token set by `authorize()`)                                                                                                                                                                                                                |
-| `adminApi`                          | `api-session.fixture.ts` | admin API client logged in with `admin` from the config                                                                                                                                                                                                                            |
-| `apiCalls`                          | `api-session.fixture.ts` | every call made by the clients above, with its status and duration                                                                                                                                                                                                                 |
-| `apiMock`                           | `mocks.fixture.ts`       | `respondWith`, `failWith`, `respondWithRaw`, `setFeatureFlags`                                                                                                                                                                                                                     |
+| Fixture                                 | Module                   | What it gives                                                                                                                                                                                                                                                                          |
+| --------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `loginPage`, `farmPage`, …              | `pages.fixture.ts`       | page objects for the test's page                                                                                                                                                                                                                                                       |
+| `workerUser`                            | `users.fixture.ts`       | the account of the current worker from `users.pool`                                                                                                                                                                                                                                    |
+| `api`                                   | `users.fixture.ts`       | clients for data setup: `auth`, `fields`, `financial`, `users`                                                                                                                                                                                                                         |
+| `createUser(setup)`                     | `users.fixture.ts`       | registers a new user through the API, with optional fields and balance, as one report step (`create user "seller" with 1 field`); deleted after the test. Called in `beforeEach`, so the report shows it under Before Hooks                                                            |
+| `deleteAfterTest(user)`                 | `users.fixture.ts`       | deletes a user after the test (for users registered through the UI)                                                                                                                                                                                                                    |
+| `test.use({ loggedInAs: role })`        | `browser.fixture.ts`     | the browser starts logged in as `withData`, `empty` or `worker`, through `POST /login` instead of the form; the login is part of the `context` fixture, so tests without a page (API tests) never start a browser                                                                      |
+| `openSession(name)`                     | `browser.fixture.ts`     | another, independent browser session with its own page objects; `name` labels its screenshots                                                                                                                                                                                          |
+| `uiStep(title, body, { showApiCalls })` | `browser.fixture.ts`     | a boxed `test.step` with a screenshot of every open page at its end, also when it fails. `showApiCalls` lists the page's API calls to show under the step (`'POST /v1/marketplace/buy'`, a prefix of `METHOD /path`), each with `request` and `response`; other calls are not recorded |
+| `test.use({ apiAs: role })`             | `api-session.fixture.ts` | the account `userApi` logs in as: `withData`, `empty` or `worker` (default)                                                                                                                                                                                                            |
+| `credentialsFor(role)`                  | `users.fixture.ts`       | the credentials behind a role (`worker` is the worker's pool account)                                                                                                                                                                                                                  |
+| `userApi`                               | `api-session.fixture.ts` | API client logged in as the `apiAs` role                                                                                                                                                                                                                                               |
+| `apiFor(role)`                          | `api-session.fixture.ts` | another logged-in API client, for tests that need several users at once; the login is one report step (`log in to the API as "empty"`)                                                                                                                                                 |
+| `anonymousApi`                          | `api-session.fixture.ts` | API client without a token (or with any token set by `authorize()`)                                                                                                                                                                                                                    |
+| `adminApi`                              | `api-session.fixture.ts` | admin API client logged in with `admin` from the config                                                                                                                                                                                                                                |
+| `apiTimings`                            | `api-session.fixture.ts` | every call made by the clients above, with its status and duration (response time budget)                                                                                                                                                                                              |
+| `apiMock`                               | `mocks.fixture.ts`       | `respondWith`, `failWith`, `respondWithRaw`, `setFeatureFlags`                                                                                                                                                                                                                         |
 
 ## UI tests and the Page Object Model
 
@@ -135,8 +137,7 @@ test('purchase is blocked when the user has insufficient funds', async ({
   loginPage,
   marketplacePage,
 }) => {
-  await loginPage.open();
-  await loginPage.loginAs(config.users.empty);
+  await loginPage.openAndLoginAs(config.users.empty);
   await marketplacePage.open();
 
   const offer = marketplacePage.offers.first();
@@ -149,8 +150,9 @@ test('purchase is blocked when the user has insufficient funds', async ({
 - Locators prefer `data-testid` attributes and roles; pages without test ids use element ids.
 - Page objects expose locators and actions; assertions stay in tests and use web-first `expect`.
 - `BasePage.open()` waits until the application's front-end has initialised (`window.App.isInitialized`); before that, forms have no submit handlers.
-- `LoginPage.loginAs()` waits until the login redirect has happened, so the next step never races it.
-- Scenarios, `ui` and `mocked` alike, are split into steps with `uiStep()`. Each step appears in the report with a full-page screenshot of every open page, labelled with the session name when there are several, and with the API calls named in `apiCalls`, only where the request is what the step is about (creating an offer, buying). Mocks are set up before the first step, because they do not touch the page.
+- `LoginPage.openAndLoginAs()` opens the login page, logs in and waits until the login redirect has happened, so the next step never races it.
+- Amounts are compared through `formatRol()` and read with `parseRol()`, which accept both the Polish format of the financial page (`19 750,00 ROL`) and the plain one of the marketplace (`130.99 ROL`).
+- Scenarios, `ui` and `mocked` alike, are split into steps with `uiStep()`. Each step appears in the report with a full-page screenshot of every open page, labelled with the session name when there are several, and with the API calls named in `showApiCalls`, only where the request is what the step is about (creating an offer, buying). Mocks are set up before the first step, because they do not touch the page.
 - Test data is created in `beforeEach` (`createUser`), so the report separates it from the scenario.
 - `uiStep` is boxed (`box: true`), so a failure inside it is reported at the `uiStep` call; the exact line is in the error stack.
 - Data is set up through the API when it is a precondition, and through the UI when it is the behaviour under test.
@@ -202,7 +204,7 @@ Every login done by a fixture adds a `logged in as` annotation to the test (for 
 - **Request and response logs.** Every API call is a step named after the method and path (`GET /v1/fields`), with two attachments: `request` (URL, headers, body) and `response` (status, duration, body). Passwords, tokens and card data are replaced with `***`.
 
 - Clients return `{ status, ok, data, error, durationMs }` instead of throwing, so tests assert error responses (401, 403, 400) the same way as successful ones.
-- **Response time budget.** Every call made through `userApi`, `apiFor`, `anonymousApi` and `adminApi` is recorded. After the test its list is attached to the report (`api-calls`) and the test fails if any call took longer than `apiResponseBudgetMs` from the environment file (500 ms locally). Logins done by the fixtures are not counted, so the budget measures the endpoints under test.
+- **Response time budget.** Every call made through `userApi`, `apiFor`, `anonymousApi` and `adminApi` is recorded. After the test its list is attached to the report (`api-timings`) and the test fails if any call took longer than `apiResponseBudgetMs` from the environment file (500 ms locally). Logins done by the fixtures are not counted, so the budget measures the endpoints under test.
 - Data-driven tests (`PROTECTED_ENDPOINTS` in `src/data/api.data.ts`) check every protected endpoint without a token and with a forged one.
 
 | File                    | What it covers                                                                                                                                                             |
@@ -255,7 +257,7 @@ Unique suffixes keep parallel tests apart; deleting users keeps the application'
 ## Parallel execution
 
 - `fullyParallel` is on: tests run in parallel across and within files.
-- The number of workers equals the number of CPU cores, capped at the size of `users.pool`, so no two workers share an account.
+- The number of workers equals the number of CPU cores (`os.availableParallelism()`, also in CI where `workers` is `auto`), capped at the size of `users.pool`, so no two workers share an account.
 - Tests do not depend on each other or on order; each creates or chooses its own data.
 - In CI the projects and shards run as a matrix of separate jobs, each with its own application instance (see the README).
 
@@ -272,8 +274,8 @@ Allure shows attachments inside the step they were added in, so the screenshots,
 | local run                      | `list`, `html`, `allure-playwright`                                                                                    | console progress, HTML report, Allure results (`npm run report:allure` builds the Allure report)                                          |
 | CI test job                    | `list`, `github`, `blob`                                                                                               | per-test lines in the log, annotations on failures, blob for merging                                                                      |
 | CI merge job                   | `html`, `junit`, `json`, `allure-playwright` (`playwright.merge.config.ts`) + `allure generate` + `test-summary.mts`   | one HTML report, one Allure report and one JUnit file for all shards, Markdown summary on the run page                                    |
-| API tests                      | steps `METHOD /path` with `request` / `response`, attachment `api-calls`                                               | every API call with its request, response, status and duration                                                                            |
-| browser tests (`ui`, `mocked`) | each `uiStep`: screenshots and the API calls named in `apiCalls`; `trace: 'on'`                                        | the state of every page after each step, chosen requests and responses; a trace with console, network and DOM snapshots of the whole test |
+| API tests                      | steps `METHOD /path` with `request` / `response`, attachment `api-timings`                                             | every API call with its request, response, status and duration                                                                            |
+| browser tests (`ui`, `mocked`) | each `uiStep`: screenshots and the API calls named in `showApiCalls`; `trace: 'on'`                                    | the state of every page after each step, chosen requests and responses; a trace with console, network and DOM snapshots of the whole test |
 | Allure report                  | steps without code lines and without Playwright actions (`detail: false`), tree grouped by project → file → `describe` | attachments open inside their step; set up in `src/reporters.ts` and `allurerc.mjs`                                                       |
 | all tests                      | annotation `logged in as`                                                                                              | role and account each test logged in as                                                                                                   |
 
